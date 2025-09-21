@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auto Watering System</title>
+<style>
+  body{font-family:"Segoe UI",sans-serif;background:#0f172a;color:#f1f5f9;margin:0;padding:1rem;}
+  h1{text-align:center;margin-bottom:1rem;}
+  pre{background:#1e293b;padding:1rem;border-radius:.75rem;overflow-x:auto;font-size:.85rem;}
+  button.copy{display:block;margin:0.5rem auto 1.5rem;background:#2563eb;color:#fff;border:none;
+              padding:0.6rem 1.2rem;border-radius:0.5rem;font-size:1rem;cursor:pointer;}
+  section{margin-bottom:2rem;line-height:1.6;}
+</style>
+</head>
+<body>
+
+<h1>ESP8266 Auto Watering</h1>
+
+<button class="copy" onclick="copyCode()">Coppy Code</button>
+
+<pre id="code">
+#include &lt;Wire.h&gt;
+#include &lt;LiquidCrystal_I2C.h&gt;
+
+const int PIN_RELAY = 5;       // ขารีเลย์
+const int PIN_SOIL  = A0;      // ขาเซนเซอร์ความชื้น
+const bool RELAY_ACTIVE_LOW = true;
+
+const int WET_TH = 700;  // >= นี้ = ดินชื้น -> ปิดน้ำ
+const int DRY_TH = 400;  // <= นี้ = ดินแห้ง -> เปิดน้ำ
+const int N_SAMPLE = 10;
+
+LiquidCrystal_I2C lcd(0x27, 16, 2);
+
+void relayWrite(bool on) {
+  digitalWrite(PIN_RELAY,
+               RELAY_ACTIVE_LOW ? (on ? LOW : HIGH)
+                                : (on ? HIGH : LOW));
+}
+
+int readSoilAvg() {
+  long sum = 0;
+  for (int i = 0; i &lt; N_SAMPLE; i++) {
+    sum += analogRead(PIN_SOIL);
+    delay(5);
+  }
+  return sum / N_SAMPLE;
+}
+
+int soilToPercent(int raw) {
+  int percent = map(raw, 0, 1023, 0, 100);
+  return constrain(percent, 0, 100);
+}
+
+void setup() {
+  pinMode(PIN_RELAY, OUTPUT);
+  relayWrite(false);
+  Serial.begin(115200);
+  lcd.init();
+  lcd.backlight();
+  lcd.print("Auto Watering");
+  delay(2000);
+  lcd.clear();
+}
+
+void loop() {
+  int soilRaw = readSoilAvg();
+  int soilPct = soilToPercent(soilRaw);
+
+  bool wet = soilRaw >= WET_TH;
+  bool dry = soilRaw <= DRY_TH;
+  static bool valveOn = false;
+
+  if (dry && !valveOn) {
+    relayWrite(true);
+    valveOn = true;
+    Serial.println("==> DRY -> Valve ON");
+  }
+  else if (wet && valveOn) {
+    relayWrite(false);
+    valveOn = false;
+    Serial.println("==> WET -> Valve OFF");
+  }
+
+  Serial.print("[Soil] Raw=");
+  Serial.print(soilRaw);
+  Serial.print(" | Moisture=");
+  Serial.print(soilPct);
+  Serial.print("% | Valve=");
+  Serial.println(valveOn ? "ON" : "OFF");
+
+  lcd.setCursor(0, 0);
+  lcd.print("Raw:");
+  lcd.print(soilRaw);
+  lcd.print(" ");
+  lcd.print(soilPct);
+  lcd.print("%   ");
+
+  lcd.setCursor(0, 1);
+  if (dry)      lcd.print("Status: DRY   ");
+  else if (wet) lcd.print("Status: WET   ");
+  else          lcd.print("Status: MID   ");
+  lcd.print(valveOn ? " ON" : "OFF");
+}
+</pre>
+
+<section>
+<h2>คำอธิบายส่วนสำคัญ</h2>
+<ul>
+  <li><strong>PIN_RELAY / PIN_SOIL</strong> – ขากำหนดสัญญาณสำหรับรีเลย์และเซนเซอร์ความชื้นในดิน</li>
+  <li><strong>WET_TH / DRY_TH</strong> – ค่าเกณฑ์สำหรับตัดสินว่าดิน “ชื้น” หรือ “แห้ง”</li>
+  <li><strong>relayWrite()</strong> – ฟังก์ชันเปิด/ปิดรีเลย์ รองรับรีเลย์ที่ทำงานแบบ Active-Low</li>
+  <li><strong>readSoilAvg()</strong> – อ่านค่าเซนเซอร์หลายครั้งแล้วหาค่าเฉลี่ยเพื่อลดสัญญาณรบกวน</li>
+  <li><strong>soilToPercent()</strong> – แปลงค่าดิบ (0–1023) เป็นเปอร์เซ็นต์ความชื้น</li>
+  <li><strong>loop()</strong> – ตรวจสอบค่าเซนเซอร์ ถ้าต่ำกว่าค่า DRY_TH จะเปิดน้ำ ถ้าสูงกว่า WET_TH จะปิดน้ำ และแสดงผลบน Serial Monitor และ LCD</li>
+</ul>
+</section>
+
+<script>
+function copyCode(){
+  const code=document.getElementById('code').innerText;
+  navigator.clipboard.writeText(code).then(()=>alert('คัดลอกโค้ดแล้ว!'));
+}
+</script>
+
+</body>
+</html>
